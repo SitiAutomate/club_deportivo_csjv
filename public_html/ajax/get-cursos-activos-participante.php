@@ -16,36 +16,46 @@ $mesCalendario = (int) $ahora->format('n');
 $anioCalendario = (int) $ahora->format('Y');
 $anioInscripcion = tipo1AnioInscripcionDefault();
 
-// Ventana visible: mes actual + siguiente (calendario).
-// Si el siguiente es enero y el año de inscripción ya cambió, consultar también ese año.
 $mesActual = str_pad((string) $mesCalendario, 2, '0', STR_PAD_LEFT);
 $mesSiguienteNum = $mesCalendario >= 12 ? 1 : $mesCalendario + 1;
 $mesSiguiente = str_pad((string) $mesSiguienteNum, 2, '0', STR_PAD_LEFT);
+$anioMesSiguiente = $mesCalendario >= 12 ? $anioCalendario + 1 : $anioCalendario;
+// Si ya aplica el ciclo de inscripción (enero 2027), el "siguiente" de diciembre es ese año.
+if ($mesSiguiente === '01' && $anioInscripcion > $anioCalendario) {
+    $anioMesSiguiente = $anioInscripcion;
+}
 
 $estadosValidos = ['ACTIVO', 'Confirmado', 'confirmado', 'Incapacitado', 'incapacitado', 'Activo'];
 
-$aniosConsulta = [$anioCalendario];
-if ($anioInscripcion !== $anioCalendario) {
-    $aniosConsulta[] = $anioInscripcion;
+// Pares exactos mes+año (evita mezclar enero 2026 con enero 2027).
+$pares = [
+    [$mesActual, $anioCalendario],
+    [$mesSiguiente, $anioMesSiguiente],
+];
+
+$rows = [];
+foreach ($pares as [$mesPar, $anioPar]) {
+    $part = $database->select('inscripciones_1', [
+        'IDCurso',
+        'nombreCurso',
+        'Mes',
+        'Sede',
+        'año',
+        'IDInscripcion',
+    ], [
+        'validador_participante' => $participanteDoc,
+        'Mes' => $mesPar,
+        'año' => $anioPar,
+        'Estado' => $estadosValidos,
+        'Tipo' => 1,
+        'ORDER' => ['IDInscripcion' => 'DESC'],
+    ]) ?: [];
+    foreach ($part as $r) {
+        $rows[] = $r;
+    }
 }
-$aniosConsulta = array_values(array_unique($aniosConsulta));
 
-$rows = $database->select('inscripciones_1', [
-    'IDCurso',
-    'nombreCurso',
-    'Mes',
-    'Sede',
-    'año',
-], [
-    'validador_participante' => $participanteDoc,
-    'Mes' => [$mesActual, $mesSiguiente],
-    'Estado' => $estadosValidos,
-    'año' => $aniosConsulta,
-    'Tipo' => 1,
-    'ORDER' => ['IDInscripcion' => 'DESC'],
-]) ?: [];
-
-// Evitar duplicados por curso+mes+año.
+// Un curso por IDCurso+mes+año (la inscripción más reciente ya viene primero).
 $vistos = [];
 $rowsUnicos = [];
 foreach ($rows as $r) {
@@ -63,52 +73,68 @@ $nombresMes = [
     '09' => 'Septiembre', '10' => 'Octubre', '11' => 'Noviembre', '12' => 'Diciembre',
 ];
 
-// En nov/dic mostrar el nombre del cursoPosterior para no confundir con el ciclo nuevo.
-// Desde enero se muestran los nombres actuales.
+// En nov/dic: nombre posterior. Desde enero: nombre actual.
 $mostrarPosteriores = in_array($mesCalendario, [11, 12], true);
 
 $cursos = [];
+$idsMostrados = []; // evitar duplicar el mismo curso si dic mapea al mismo que ya está en enero
 foreach ($rowsUnicos as $r) {
     $idCurso = trim((string) ($r['IDCurso'] ?? ''));
     $nombre = trim((string) ($r['nombreCurso'] ?? ''));
     $mes = str_pad(preg_replace('/\D/', '', (string) ($r['Mes'] ?? '')) ?: '', 2, '0', STR_PAD_LEFT);
+    $anioRow = (int) ($r['año'] ?? $anioCalendario);
+    $idDisplay = $idCurso;
 
     if ($idCurso !== '' && $mostrarPosteriores) {
-        $meta = $database->get('cursos_2025', [
-            'Nombre_del_curso',
-            'Nombre_Corto_Curso',
-            'cursoPosterior',
-        ], ['ID_Curso' => $idCurso]);
-        if ($meta) {
-            $post = trim((string) ($meta['cursoPosterior'] ?? ''));
-            if ($post !== '') {
-                $resolved = tipo1ResolverCursoId($database, $post);
-                if ($resolved !== '' && $resolved !== $idCurso) {
-                    $metaPost = $database->get('cursos_2025', [
-                        'Nombre_del_curso',
-                        'Nombre_Corto_Curso',
-                        'Estado_del_curso',
-                    ], ['ID_Curso' => $resolved]);
-                    if ($metaPost && strtoupper(trim((string) ($metaPost['Estado_del_curso'] ?? ''))) === 'ACTIVO') {
-                        $nombrePost = trim((string) ($metaPost['Nombre_del_curso'] ?? $metaPost['Nombre_Corto_Curso'] ?? ''));
-                        if ($nombrePost !== '') {
-                            $nombre = $nombrePost;
-                            $idCurso = $resolved;
+        // Solo reescribir nombre de inscripciones del año calendario (dic/nov actuales).
+        // Las de enero del ciclo nuevo ya son el curso destino.
+        if ($anioRow === $anioCalendario) {
+            $meta = $database->get('cursos_2025', [
+                'Nombre_del_curso',
+                'Nombre_Corto_Curso',
+                'cursoPosterior',
+            ], ['ID_Curso' => $idCurso]);
+            if ($meta) {
+                $post = trim((string) ($meta['cursoPosterior'] ?? ''));
+                if ($post !== '') {
+                    $resolved = tipo1ResolverCursoId($database, $post);
+                    if ($resolved !== '' && $resolved !== $idCurso) {
+                        $metaPost = $database->get('cursos_2025', [
+                            'Nombre_del_curso',
+                            'Nombre_Corto_Curso',
+                            'Estado_del_curso',
+                        ], ['ID_Curso' => $resolved]);
+                        if ($metaPost && strtoupper(trim((string) ($metaPost['Estado_del_curso'] ?? ''))) === 'ACTIVO') {
+                            $nombrePost = trim((string) ($metaPost['Nombre_del_curso'] ?? $metaPost['Nombre_Corto_Curso'] ?? ''));
+                            if ($nombrePost !== '') {
+                                $nombre = $nombrePost;
+                                $idDisplay = $resolved;
+                            }
+                        } else {
+                            $nombre = $post;
                         }
                     } else {
-                        // Posterior solo texto / sin curso activo: mostrar el texto.
-                        $nombre = $post;
+                        $nombreCat = trim((string) ($meta['Nombre_del_curso'] ?? $meta['Nombre_Corto_Curso'] ?? ''));
+                        if ($post !== '' && ($nombreCat === '' || tipo1NormalizarNombreCurso($post) !== tipo1NormalizarNombreCurso($nombreCat))) {
+                            $nombre = $post;
+                        } elseif ($nombreCat !== '') {
+                            $nombre = $nombreCat;
+                        }
                     }
                 } else {
-                    // Posterior igual al actual o texto sin ID: usar el texto si es distinto.
                     $nombreCat = trim((string) ($meta['Nombre_del_curso'] ?? $meta['Nombre_Corto_Curso'] ?? ''));
-                    if ($post !== '' && ($nombreCat === '' || tipo1NormalizarNombreCurso($post) !== tipo1NormalizarNombreCurso($nombreCat))) {
-                        $nombre = $post;
-                    } elseif ($nombreCat !== '') {
+                    if ($nombreCat !== '') {
                         $nombre = $nombreCat;
                     }
                 }
-            } else {
+            }
+        } else {
+            // Enero ciclo nuevo: nombre guardado o catálogo del mismo ID.
+            $meta = $database->get('cursos_2025', [
+                'Nombre_del_curso',
+                'Nombre_Corto_Curso',
+            ], ['ID_Curso' => $idCurso]);
+            if ($meta) {
                 $nombreCat = trim((string) ($meta['Nombre_del_curso'] ?? $meta['Nombre_Corto_Curso'] ?? ''));
                 if ($nombreCat !== '') {
                     $nombre = $nombreCat;
@@ -116,7 +142,6 @@ foreach ($rowsUnicos as $r) {
             }
         }
     } elseif ($idCurso !== '' && !$mostrarPosteriores) {
-        // Desde enero: nombre actual del catálogo.
         $meta = $database->get('cursos_2025', [
             'Nombre_del_curso',
             'Nombre_Corto_Curso',
@@ -130,16 +155,24 @@ foreach ($rowsUnicos as $r) {
     }
 
     if ($nombre === '') {
-        $nombre = $idCurso !== '' ? $idCurso : 'Curso';
+        $nombre = $idDisplay !== '' ? $idDisplay : 'Curso';
+    }
+
+    // Si ya mostramos ese curso destino (p. ej. reserva enero), no repetir el de dic mapeado.
+    if ($idDisplay !== '' && isset($idsMostrados[$idDisplay])) {
+        continue;
+    }
+    if ($idDisplay !== '') {
+        $idsMostrados[$idDisplay] = true;
     }
 
     $cursos[] = [
-        'id' => $idCurso,
+        'id' => $idDisplay,
         'nombre' => $nombre,
         'mes' => $mes,
         'mes_nombre' => $nombresMes[$mes] ?? $mes,
         'sede' => trim((string) ($r['Sede'] ?? '')),
-        'anio' => (int) ($r['año'] ?? $anioCalendario),
+        'anio' => $anioRow,
     ];
 }
 
