@@ -51,13 +51,27 @@ $rows = $database->select('inscripciones_1', [
     'ORDER' => ['IDInscripcion' => 'DESC'],
 ]) ?: [];
 
-$nombreCursoPorId = static function (string $idCurso) use ($database): array {
+$actividadEstaActiva = static function (int $actividadId) use ($database): bool {
+    if ($actividadId <= 0) {
+        return true;
+    }
+    static $cacheAct = [];
+    if (!array_key_exists($actividadId, $cacheAct)) {
+        $estado = $database->get('actividades', 'ESTADO', ['IDActividad' => $actividadId]);
+        $cacheAct[$actividadId] = strtoupper(trim((string) ($estado ?? ''))) === 'ACTIVO';
+    }
+    return $cacheAct[$actividadId];
+};
+
+$nombreCursoPorId = static function (string $idCurso) use ($database, $actividadEstaActiva): array {
     $row = $database->get('cursos_2025', [
         'Nombre_del_curso',
         'Nombre_Corto_Curso',
         'Sede',
         'cursoPosterior',
         'requierePosterior',
+        'Estado_del_curso',
+        'Actividad',
     ], ['ID_Curso' => $idCurso]);
     if (!$row) {
         return [
@@ -65,14 +79,20 @@ $nombreCursoPorId = static function (string $idCurso) use ($database): array {
             'sede' => '',
             'curso_posterior' => '',
             'requiere_posterior' => false,
+            'curso_activo' => false,
+            'actividad_activa' => false,
         ];
     }
     $nombre = trim((string) ($row['Nombre_del_curso'] ?? $row['Nombre_Corto_Curso'] ?? $idCurso));
+    $estadoCurso = strtoupper(trim((string) ($row['Estado_del_curso'] ?? '')));
+    $actividadId = (int) ($row['Actividad'] ?? 0);
     return [
         'nombre' => $nombre !== '' ? $nombre : $idCurso,
         'sede' => trim((string) ($row['Sede'] ?? '')),
         'curso_posterior' => trim((string) ($row['cursoPosterior'] ?? '')),
         'requiere_posterior' => (int) ($row['requierePosterior'] ?? 0) === 1,
+        'curso_activo' => $estadoCurso === 'ACTIVO',
+        'actividad_activa' => $actividadEstaActiva($actividadId),
     ];
 };
 
@@ -285,6 +305,13 @@ foreach ($porCursoActual as $cursoActualId => $r) {
         }
     }
 
+    $metaRec = $nombreCursoPorId($recomendadoId);
+
+    // No mostrar cursos recomendados inactivos ni cuya actividad esté inactiva.
+    if (empty($metaRec['curso_activo']) || empty($metaRec['actividad_activa'])) {
+        continue;
+    }
+
     if (isset($porRecomendado[$recomendadoId])) {
         $prev = &$porRecomendado[$recomendadoId];
         if ($nombreActual !== '' && !in_array($nombreActual, $prev['_nombres_actuales'], true)) {
@@ -296,8 +323,6 @@ foreach ($porCursoActual as $cursoActualId => $r) {
         unset($prev);
         continue;
     }
-
-    $metaRec = $nombreCursoPorId($recomendadoId);
 
     // Solo "Continúo" (ACTIVO) cuenta como cupo reservado.
     $yaReservado = (int) $database->count('inscripciones_1', [
