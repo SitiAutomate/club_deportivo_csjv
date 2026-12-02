@@ -289,13 +289,10 @@ function tipo1ResolverCursoId($database, string $ref): string
 
 /**
  * ¿Debe mostrar cursos posteriores en el listado tipo 1?
- * Aplica en noviembre y diciembre, o desde TIPO1_NUEVOS_DESDE.
+ * Solo noviembre y diciembre. Desde enero se muestran los nombres/cursos actuales.
  */
 function tipo1DebeMostrarPosterioresFinAnio(): bool
 {
-    if (tipo1DebeUsarEneroDefault()) {
-        return true;
-    }
     $mesActual = (int) tipo1GateAhora()->format('n');
     return in_array($mesActual, [11, 12], true);
 }

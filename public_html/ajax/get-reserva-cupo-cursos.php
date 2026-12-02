@@ -81,6 +81,7 @@ $nombreCursoPorId = static function (string $idCurso) use ($database, $actividad
             'requiere_posterior' => false,
             'curso_activo' => false,
             'actividad_activa' => false,
+            'actividad_id' => 0,
         ];
     }
     $nombre = trim((string) ($row['Nombre_del_curso'] ?? $row['Nombre_Corto_Curso'] ?? $idCurso));
@@ -93,6 +94,7 @@ $nombreCursoPorId = static function (string $idCurso) use ($database, $actividad
         'requiere_posterior' => (int) ($row['requierePosterior'] ?? 0) === 1,
         'curso_activo' => $estadoCurso === 'ACTIVO',
         'actividad_activa' => $actividadEstaActiva($actividadId),
+        'actividad_id' => $actividadId,
     ];
 };
 
@@ -307,8 +309,14 @@ foreach ($porCursoActual as $cursoActualId => $r) {
 
     $metaRec = $nombreCursoPorId($recomendadoId);
 
-    // No mostrar cursos recomendados inactivos ni cuya actividad esté inactiva.
-    if (empty($metaRec['curso_activo']) || empty($metaRec['actividad_activa'])) {
+    // No mostrar cursos recomendados inactivos, con actividad inactiva,
+    // ni de actividades excluidas (47 Porteros, 48 Complementos patinaje).
+    $actividadRecId = (int) ($metaRec['actividad_id'] ?? 0);
+    if (
+        empty($metaRec['curso_activo'])
+        || empty($metaRec['actividad_activa'])
+        || in_array($actividadRecId, [47, 48], true)
+    ) {
         continue;
     }
 
