@@ -167,7 +167,7 @@
                 html += '<select class="form-select form-select-sm" id="transporte_' + i + '" style="max-width: 280px">';
                 html += '<option value="">-- Seleccione --</option>';
                 html += '<option value="No">No</option>';
-                html += '<option value="Sí">Sí</option>';
+                html += '<option value="Si">Sí</option>';
                 html += '</select></div>';
 
                 html += '<div class="wrap-no-continua mt-3" id="wrapNo_' + i + '" style="display:none">';

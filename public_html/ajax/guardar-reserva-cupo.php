@@ -111,12 +111,15 @@ foreach ($decisiones as $idx => $d) {
     $causalRetiro = null;
     if ($accion === 'continuar') {
         $transporteNorm = trim((string) ($transporte ?? ''));
-        if (!in_array($transporteNorm, ['Sí', 'Si', 'No'], true)) {
+        $transporteNormLower = function_exists('mb_strtolower')
+            ? mb_strtolower($transporteNorm, 'UTF-8')
+            : strtolower($transporteNorm);
+        // Aceptar Sí/Si/SI/No/NO; persistir igual que el resto de inscripciones: "Si" / "No".
+        if (!in_array($transporteNormLower, ['sí', 'si', 'no'], true)) {
             $errores[] = 'Indique si desea transporte para: ' . $nombreCurso;
             continue;
         }
-        // Normalizar "Si" sin tilde al valor usado en inscripciones.
-        $transporte = ($transporteNorm === 'No') ? 'No' : 'Sí';
+        $transporte = ($transporteNormLower === 'no') ? 'No' : 'Si';
         $estado = 'ACTIVO';
         $obs = reservaCupoObservacionContinua();
     } else {
